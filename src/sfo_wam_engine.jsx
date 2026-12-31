@@ -1,6 +1,7 @@
 import "./nsukka-yg-clock.js"; // sets globalThis.NsukkaYg before this module runs
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTheme } from "./App";
+import { polymarketSlug, polymarketNow } from "./polymarket.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // SFO-WAM ENGINE v2 — Autonomous PDP Causal Agent Backend
@@ -304,6 +305,7 @@ export default function SFOWAMEngine({
   const [feedError,setFeedError]=useState(null);
   const [feedDomain,setFeedDomain]=useState("all");
   const [feedView,setFeedView]=useState("latest");
+  const [pmNow,setPmNow]=useState({lines:new Map(),read:null,error:null}); // Polymarket prices read now
 
   // ── SFO FORGE state ──
   const [forgeAnchors,setForgeAnchors]=useState([{y:"0",date:""},{y:"-18",date:""}]);
@@ -529,7 +531,13 @@ export default function SFOWAMEngine({
   // ── Feed snapshot ──
   const fetchFeeds=useCallback(async()=>{
     setFeedLoading(true);setFeedError(null);
-    try{const snap=await loadFeedSnapshot();setFeedResults({news:snap.sources});setFeedGenerated(snap.generated);}
+    try{
+      const snap=await loadFeedSnapshot();setFeedResults({news:snap.sources});setFeedGenerated(snap.generated);
+      // The snapshot's Polymarket prices are as of its build; read them again now, without holding up the feeds.
+      const slugs=snap.sources.flatMap(f=>f.items.map(it=>polymarketSlug(it.link))).filter(Boolean);
+      if(slugs.length)polymarketNow(slugs).then(lines=>setPmNow({lines,read:new Date().toISOString(),error:null}),
+        e=>setPmNow({lines:new Map(),read:null,error:e.message}));
+    }
     catch(e){setFeedError(e.message);}
     setFeedLoading(false);
   },[]);
@@ -901,12 +909,14 @@ export default function SFOWAMEngine({
           <a href={it.link} target="_blank" rel="noopener noreferrer" style={{color:S.acc,textDecoration:"none"}}>{it.title}</a>
           <span style={{color:S.fgMuted,fontSize:8,marginLeft:8}}>{showSource?`${it.source} · `:""}{feedAge(it.pubDate)}</span>
           {it.description&&<div style={{color:S.dim,fontSize:9,marginTop:1}}>{it.description}</div>}
+          {pmNow.lines.has(polymarketSlug(it.link))&&<div style={{color:S.green,fontSize:9,marginTop:1}}>now: {pmNow.lines.get(polymarketSlug(it.link))}</div>}
         </div>);
       return (
     <div style={{border:`1px solid ${S.border}`,marginBottom:10,padding:10}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:6,marginBottom:8}}>
         <div style={{fontSize:9,textTransform:"uppercase",color:S.fgMuted}}>
           Knowledge-Server Feeds · {(feedResults.news||[]).length} sources{feedGenerated&&` · snapshot ${feedAge(feedGenerated)} ago (${feedGenerated.replace("T"," ").slice(0,16)} UTC)`}
+          {pmNow.error?` · Polymarket now: unavailable (${pmNow.error})`:pmNow.read&&` · Polymarket "now" read ${pmNow.read.slice(11,16)} UTC`}
         </div>
         <div style={{display:"flex",gap:4}}>
           {chip("latest","Latest",feedView==="latest",()=>setFeedView("latest"))}

@@ -85,7 +85,7 @@ ANTHROPIC_API_KEY is set; the published page never holds a key, so this is never
 class AsyncClient:
     def __init__(self, *args, **kwargs):
         raise RuntimeError("Outbound model calls are not available in the published page.")
-`,x=`"""A microsecond wall clock for time.time() inside the page.
+`,k=`"""A microsecond wall clock for time.time() inside the page.
 
 Pyodide's time.time() advances in whole milliseconds, so rows written within one millisecond
 share a timestamp and the backend's "ORDER BY ts DESC" lists them in an arbitrary order. Native
@@ -110,7 +110,7 @@ def _time() -> float:
 
 
 time.time = _time
-`,k=`"""Answer the page's /api/* requests with backend/main.py's own route handlers.
+`,x=`"""Answer the page's /api/* requests with backend/main.py's own route handlers.
 
 Binding follows FastAPI's rules for the parameter kinds main.py uses: path parameters, a
 pydantic model or a dict as the JSON body, and scalar query parameters. Errors take FastAPI's
@@ -7566,6 +7566,7 @@ def reading(ms: int) -> dict:
 ]`,R=`import "./nsukka-yg-clock.js"; // sets globalThis.NsukkaYg before this module runs
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useTheme } from "./App";
+import { polymarketSlug, polymarketNow } from "./polymarket.js";
 
 // ═══════════════════════════════════════════════════════════════════
 // SFO-WAM ENGINE v2 — Autonomous PDP Causal Agent Backend
@@ -7869,6 +7870,7 @@ export default function SFOWAMEngine({
   const [feedError,setFeedError]=useState(null);
   const [feedDomain,setFeedDomain]=useState("all");
   const [feedView,setFeedView]=useState("latest");
+  const [pmNow,setPmNow]=useState({lines:new Map(),read:null,error:null}); // Polymarket prices read now
 
   // ── SFO FORGE state ──
   const [forgeAnchors,setForgeAnchors]=useState([{y:"0",date:""},{y:"-18",date:""}]);
@@ -8094,7 +8096,13 @@ export default function SFOWAMEngine({
   // ── Feed snapshot ──
   const fetchFeeds=useCallback(async()=>{
     setFeedLoading(true);setFeedError(null);
-    try{const snap=await loadFeedSnapshot();setFeedResults({news:snap.sources});setFeedGenerated(snap.generated);}
+    try{
+      const snap=await loadFeedSnapshot();setFeedResults({news:snap.sources});setFeedGenerated(snap.generated);
+      // The snapshot's Polymarket prices are as of its build; read them again now, without holding up the feeds.
+      const slugs=snap.sources.flatMap(f=>f.items.map(it=>polymarketSlug(it.link))).filter(Boolean);
+      if(slugs.length)polymarketNow(slugs).then(lines=>setPmNow({lines,read:new Date().toISOString(),error:null}),
+        e=>setPmNow({lines:new Map(),read:null,error:e.message}));
+    }
     catch(e){setFeedError(e.message);}
     setFeedLoading(false);
   },[]);
@@ -8466,12 +8474,14 @@ export default function SFOWAMEngine({
           <a href={it.link} target="_blank" rel="noopener noreferrer" style={{color:S.acc,textDecoration:"none"}}>{it.title}</a>
           <span style={{color:S.fgMuted,fontSize:8,marginLeft:8}}>{showSource?\`\${it.source} · \`:""}{feedAge(it.pubDate)}</span>
           {it.description&&<div style={{color:S.dim,fontSize:9,marginTop:1}}>{it.description}</div>}
+          {pmNow.lines.has(polymarketSlug(it.link))&&<div style={{color:S.green,fontSize:9,marginTop:1}}>now: {pmNow.lines.get(polymarketSlug(it.link))}</div>}
         </div>);
       return (
     <div style={{border:\`1px solid \${S.border}\`,marginBottom:10,padding:10}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:6,marginBottom:8}}>
         <div style={{fontSize:9,textTransform:"uppercase",color:S.fgMuted}}>
           Knowledge-Server Feeds · {(feedResults.news||[]).length} sources{feedGenerated&&\` · snapshot \${feedAge(feedGenerated)} ago (\${feedGenerated.replace("T"," ").slice(0,16)} UTC)\`}
+          {pmNow.error?\` · Polymarket now: unavailable (\${pmNow.error})\`:pmNow.read&&\` · Polymarket "now" read \${pmNow.read.slice(11,16)} UTC\`}
         </div>
         <div style={{display:"flex",gap:4}}>
           {chip("latest","Latest",feedView==="latest",()=>setFeedView("latest"))}
@@ -8798,4 +8808,4 @@ export default function SFOWAMEngine({
 
   </div>);
 }
-`;const O=Object.assign({"./py/fastapi/__init__.py":v,"./py/fastapi/middleware/cors.py":b,"./py/fastapi/responses.py":w,"./py/httpx.py":z,"./py/jomo_clock.py":x,"./py/jomo_dispatch.py":k}),_={"backend/main.py":E,"backend/research_agent.py":S,"backend/nsukka_yg_clock.py":A,"src/agent_registry_verified.json":N,"src/sfo_wam_engine.jsx":R};for(const[n,e]of Object.entries(O))_["kernel/"+n.slice(2)]=e;let l,r,m,y=!1;async function j(n){try{r.FS.mount(r.FS.filesystems.IDBFS,{},n),await new Promise((e,a)=>r.FS.syncfs(!0,d=>d?a(d):e())),y=!0}catch(e){console.warn("[kernel] storage unavailable; this session will not be kept:",e)}}let u=!1,h=!1;function g(){if(y){if(u){h=!0;return}u=!0,r.FS.syncfs(!1,n=>{n&&console.warn("[kernel] save failed:",n),u=!1,h&&(h=!1,g())})}}setInterval(g,5e3);async function L(n){const{loadPyodide:e}=await import(n+"pyodide.mjs");r=await e({indexURL:n}),l=await T(r,_,{persist:j,prelude:"import jomo_clock"})}self.onmessage=async({data:n})=>{if(n.type==="boot"){m=L(n.pyodideURL),m.then(()=>self.postMessage({type:"ready"}),e=>self.postMessage({type:"boot-failed",error:String(e&&e.message||e)}));return}if(await m,n.type==="request"){let e;try{e=await l.request(n.method,n.url,n.body)}catch(a){console.error(a),e={status:500,media_type:"text/plain",body:"Internal Server Error"}}self.postMessage({type:"response",id:n.id,...e}),n.method!=="GET"&&g()}else if(n.type==="open-stream"){const e=await l.openStream(n.sid,n.url,a=>self.postMessage({type:"chunk",sid:n.sid,text:a}));self.postMessage({type:"stream-open",sid:n.sid,...e})}else n.type==="close-stream"&&l.closeStream(n.sid)};
+`;const O=Object.assign({"./py/fastapi/__init__.py":v,"./py/fastapi/middleware/cors.py":b,"./py/fastapi/responses.py":w,"./py/httpx.py":z,"./py/jomo_clock.py":k,"./py/jomo_dispatch.py":x}),_={"backend/main.py":E,"backend/research_agent.py":S,"backend/nsukka_yg_clock.py":A,"src/agent_registry_verified.json":N,"src/sfo_wam_engine.jsx":R};for(const[n,e]of Object.entries(O))_["kernel/"+n.slice(2)]=e;let l,r,m,y=!1;async function j(n){try{r.FS.mount(r.FS.filesystems.IDBFS,{},n),await new Promise((e,a)=>r.FS.syncfs(!0,d=>d?a(d):e())),y=!0}catch(e){console.warn("[kernel] storage unavailable; this session will not be kept:",e)}}let u=!1,h=!1;function g(){if(y){if(u){h=!0;return}u=!0,r.FS.syncfs(!1,n=>{n&&console.warn("[kernel] save failed:",n),u=!1,h&&(h=!1,g())})}}setInterval(g,5e3);async function L(n){const{loadPyodide:e}=await import(n+"pyodide.mjs");r=await e({indexURL:n}),l=await T(r,_,{persist:j,prelude:"import jomo_clock"})}self.onmessage=async({data:n})=>{if(n.type==="boot"){m=L(n.pyodideURL),m.then(()=>self.postMessage({type:"ready"}),e=>self.postMessage({type:"boot-failed",error:String(e&&e.message||e)}));return}if(await m,n.type==="request"){let e;try{e=await l.request(n.method,n.url,n.body)}catch(a){console.error(a),e={status:500,media_type:"text/plain",body:"Internal Server Error"}}self.postMessage({type:"response",id:n.id,...e}),n.method!=="GET"&&g()}else if(n.type==="open-stream"){const e=await l.openStream(n.sid,n.url,a=>self.postMessage({type:"chunk",sid:n.sid,text:a}));self.postMessage({type:"stream-open",sid:n.sid,...e})}else n.type==="close-stream"&&l.closeStream(n.sid)};

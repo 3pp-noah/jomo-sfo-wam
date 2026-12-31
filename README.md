@@ -61,6 +61,7 @@ the page as a snapshot.
 | `feeds/refresh.sh [--push]` | rebuilds, commits only the snapshot and its history, and with `--push` publishes it |
 | `.github/workflows/feeds.yml` | runs `feeds/refresh.sh --push` on GitHub every 15 minutes, by hand (Actions › Feeds › Run workflow), and on any push that changes the feeds' code or catalogue |
 | FEEDS tab | reads `feeds/all.json`: the latest headlines across the selected domains, or source by source, with the snapshot's age |
+| `src/polymarket.js` | reads the snapshot's Polymarket questions again from the page itself, at each load and RELOAD, and shows each one's price now under the snapshot's price, which stays as the record. Polymarket's Gamma API needs no account and answers any site, so no snapshot is needed for this; one request covers up to 40 questions. Markets come in polymarket.com's own order (by price for a field of candidates, by place for a series of dates or thresholds), the first three that are trading. Every Polymarket call the page makes is in this file (added 2026-12-31) |
 
 The snapshot is a **JSON Feed 1.1** document (https://www.jsonfeed.org/version/1.1/), so any JSON
 Feed reader can also subscribe to https://3pp-noah.github.io/jomo-sfo-wam/feeds/all.json. Each
